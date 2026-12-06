@@ -47,7 +47,8 @@ class DnsVpnService : VpnService() {
     private var defaultCaps: NetworkCapabilities? = null
 
     /** Heads-up "Wi-Fi login required" is showing. */
-    private var captiveShown = false
+    /** Reason (pause_captive / pause_hotspot) the heads-up alert is showing for, null if none. */
+    private var alertShown: Int? = null
     private val wifiCaps = HashMap<Network, NetworkCapabilities>()
 
     /**
@@ -110,6 +111,12 @@ class DnsVpnService : VpnService() {
             shutdown()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RESUME && cm != null) {
+            // "Weiter": use SwitchDNS on this hotspot after all (its login is done).
+            hotspots.clear()
+            evaluate(false)
+            return START_STICKY
+        }
         // ACTION_START, always-on start by the system (android.net.VpnService) or sticky restart (null intent).
         if (prepare(this) != null) {
             Log.w(TAG, "VPN permission missing, not starting")
@@ -133,7 +140,7 @@ class DnsVpnService : VpnService() {
         unwatchNetworks()
         closeQuietly(tunnel)
         tunnel = null
-        captiveShown = false
+        alertShown = null
         cancelCaptiveAlert()
         publish(this, null, null)
         super.onDestroy()
@@ -143,7 +150,7 @@ class DnsVpnService : VpnService() {
         unwatchNetworks()
         closeQuietly(tunnel)
         tunnel = null
-        captiveShown = false
+        alertShown = null
         cancelCaptiveAlert()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -230,10 +237,11 @@ class DnsVpnService : VpnService() {
         if (cm == null) return
         val server = Prefs(this).current()
         val reason = pauseReason()
-        val captiveNow = reason == R.string.pause_captive
-        if (captiveNow && !captiveShown) captiveAlert()
-        if (!captiveNow && captiveShown) cancelCaptiveAlert()
-        captiveShown = captiveNow
+        val alertFor = reason.takeIf { it == R.string.pause_captive || it == R.string.pause_hotspot }
+        if (alertFor != alertShown) {
+            if (alertFor == null) cancelCaptiveAlert() else captiveAlert(alertFor)
+            alertShown = alertFor
+        }
         if (reason != null) {
             if (tunnel != null || reopen || pausedReason != reason) {
                 closeQuietly(tunnel)
@@ -361,7 +369,19 @@ class DnsVpnService : VpnService() {
     }
 
     /** Heads-up notification (own high-importance channel): hotspot login needed. */
-    private fun captiveAlert() {
+    /** "Weiter": end the hotspot pause (service command, no activity). */
+    private fun resumeIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        4,
+        Intent(this, DnsVpnService::class.java).setAction(ACTION_RESUME),
+        PendingIntent.FLAG_IMMUTABLE
+    )
+
+    /**
+     * Heads-up on its own high-importance channel: login needed ([R.string.pause_captive]) or
+     * paused on a hotspot after its login ([R.string.pause_hotspot], with "Weiter").
+     */
+    private fun captiveAlert(reason: Int) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(
@@ -370,17 +390,23 @@ class DnsVpnService : VpnService() {
                 NotificationManager.IMPORTANCE_HIGH
             )
         )
-        val n = Notification.Builder(this, CHANNEL_CAPTIVE)
+        val hotspot = reason == R.string.pause_hotspot
+        val b = Notification.Builder(this, CHANNEL_CAPTIVE)
             .setSmallIcon(R.drawable.ic_notification)
             // Icon background = launcher colour (otherwise the system uses the Material You accent).
             .setColor(getColor(R.color.ic_launcher_background))
-            .setContentTitle(getString(R.string.captive_title))
-            .setContentText(getString(R.string.captive_text))
+            .setContentTitle(getString(if (hotspot) R.string.hotspot_title else R.string.captive_title))
+            .setContentText(getString(if (hotspot) R.string.hotspot_text else R.string.captive_text))
             .setCategory(Notification.CATEGORY_STATUS)
-            .setContentIntent(wifiIntent())
             .setAutoCancel(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.action_wifi), wifiIntent()).build())
-            .build()
+        if (hotspot) {
+            b.setContentIntent(mainIntent())
+                .addAction(Notification.Action.Builder(null, getString(R.string.action_resume), resumeIntent()).build())
+        } else {
+            b.setContentIntent(wifiIntent())
+                .addAction(Notification.Action.Builder(null, getString(R.string.action_wifi), wifiIntent()).build())
+        }
+        val n = b.build()
         try {
             nm.notify(CAPTIVE_ID, n)
         } catch (e: SecurityException) {
@@ -408,7 +434,7 @@ class DnsVpnService : VpnService() {
         } else {
             getString(R.string.notif_paused, getString(reason))
         }
-        return Notification.Builder(this, CHANNEL)
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             // Icon background = launcher colour (otherwise the system uses the Material You accent).
             .setColor(getColor(R.color.ic_launcher_background))
@@ -416,8 +442,10 @@ class DnsVpnService : VpnService() {
             .setContentIntent(if (reason == R.string.pause_captive) wifiIntent() else mainIntent())
             .setOngoing(true)
             .setShowWhen(false)
-            .addAction(Notification.Action.Builder(null, getString(R.string.action_stop), stop).build())
-            .build()
+        if (reason == R.string.pause_hotspot) {
+            b.addAction(Notification.Action.Builder(null, getString(R.string.action_resume), resumeIntent()).build())
+        }
+        return b.addAction(Notification.Action.Builder(null, getString(R.string.action_stop), stop).build()).build()
     }
 
     private fun closeQuietly(fd: ParcelFileDescriptor?) {
@@ -444,6 +472,7 @@ class DnsVpnService : VpnService() {
         private const val CAPTIVE_ID = 2
         const val ACTION_START = "de.regepower.switchdns.START"
         const val ACTION_STOP = "de.regepower.switchdns.STOP"
+        const val ACTION_RESUME = "de.regepower.switchdns.RESUME"
 
         private val ADDRESSES = listOf(
             "172.31.255.253" to 30,
