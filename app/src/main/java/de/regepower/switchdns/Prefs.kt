@@ -53,6 +53,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_CAPTIVE, true)
         set(v) = sp.edit().putBoolean(KEY_CAPTIVE, v).apply()
 
+    /** After a hotspot login, stay paused until that Wi-Fi is left (hotspots that need their own DNS). */
+    var pauseHotspot: Boolean
+        get() = sp.getBoolean(KEY_HOTSPOT, true)
+        set(v) = sp.edit().putBoolean(KEY_HOTSPOT, v).apply()
+
     /** Close the tunnel while Android Auto is connected (its connection failed with the DNS VPN). */
     var pauseCar: Boolean
         get() = sp.getBoolean(KEY_CAR, true)
@@ -83,6 +88,7 @@ class Prefs(context: Context) {
         private const val KEY_WIFI = "on_wifi"
         private const val KEY_CAPTIVE = "pause_captive"
         private const val KEY_CAR = "pause_car"
+        private const val KEY_HOTSPOT = "pause_hotspot"
         private const val KEY_SHOW_SYSTEM = "show_system"
         const val KEY_TILE_ADDED = "tile_added"
     }

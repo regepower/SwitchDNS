@@ -10,7 +10,7 @@ Schlanker DNS-Changer für Android 12–16 (minSdk 31, targetSdk 36). Keine Bibl
 - VPN nicht getaktet (`setMetered(false)`): Play Store & Co. erkennen WLAN weiterhin.
 - App-Filter (App-Selector aus BootDelay, Umschalter „Systemapps anzeigen“): „Alle außer ausgewählten“ oder „Nur ausgewählte“.
 - Netzregeln: nur bei mobilen Daten und/oder WLAN. Netzwechsel werden 2 s abgewartet, damit der Tunnel nicht flattert. Pausiert = Tunnel zu, Dienst bleibt aktiv und schaltet automatisch wieder ein.
-- **WLAN-Anmeldeseiten** (Captive Portal, z. B. WIFI@DB): Pause plus Benachrichtigung „WLAN-Anmeldung nötig“ mit „WLAN-Einstellungen öffnen“. Bei „Bitte nicht stören“ ploppt sie nur auf, wenn SwitchDNS bzw. der Kanal „Hotspot-Anmeldung“ als Ausnahme erlaubt ist.
+- **WLAN-Anmeldeseiten** (Captive Portal, z. B. WIFI@DB): Pause plus Benachrichtigung „WLAN-Anmeldung nötig“ mit „WLAN-Einstellungen öffnen“. Bei „Bitte nicht stören“ ploppt sie nur auf, wenn SwitchDNS bzw. der Kanal „Hotspot-Anmeldung“ als Ausnahme erlaubt ist. Optional (Standard an) bleibt SwitchDNS nach der Anmeldung pausiert, bis das WLAN verlassen wird – manche Hotspots (z. B. ICE-Portal) funktionieren nur mit ihrem eigenen DNS. Ohne SSID-Liste und ohne Standort-Berechtigung.
 - **Android Auto**: Pause, solange Android Auto verbunden ist (abschaltbar).
 - Schnelleinstellungs-Kachel „SwitchDNS“ (Kategorie Konnektivität; ab Android 13 Button „Kachel hinzufügen“), Start beim Booten, durchgehend aktives VPN (Always-on). „Verbindungen ohne VPN blockieren“ nicht aktivieren.
 - Einstellungen speichern/laden als JSON-Datei, Hilfe mit Kapiteln, Update-Prüfung einmal täglich gegen GitHub-Releases.

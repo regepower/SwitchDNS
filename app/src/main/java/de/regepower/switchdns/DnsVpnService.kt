@@ -50,6 +50,14 @@ class DnsVpnService : VpnService() {
     private var captiveShown = false
     private val wifiCaps = HashMap<Network, NetworkCapabilities>()
 
+    /**
+     * Wi-Fi networks that asked for a hotspot login during this connection. Such hotspots
+     * (e.g. WIFI@DB / ICE portal) often only work with their own DNS, also after the login.
+     * A [Network] object lives until the Wi-Fi is left, so no SSID (and no location permission)
+     * is needed.
+     */
+    private val hotspots = HashSet<Network>()
+
     /** Android Auto (or another car host) is connected. */
     private var carConnected = false
 
@@ -86,11 +94,13 @@ class DnsVpnService : VpnService() {
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             wifiCaps[network] = caps
+            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) hotspots.add(network)
             networkChanged()
         }
 
         override fun onLost(network: Network) {
             wifiCaps.remove(network)
+            hotspots.remove(network)
             networkChanged()
         }
     }
@@ -196,12 +206,14 @@ class DnsVpnService : VpnService() {
         carConnected = false
         defaultCaps = null
         wifiCaps.clear()
+        hotspots.clear()
     }
 
     /** String resource explaining why the tunnel must stay closed, or null if it may be open. */
     private fun pauseReason(): Int? {
         val prefs = Prefs(this)
         if (prefs.pauseCaptive && captive()) return R.string.pause_captive
+        if (prefs.pauseHotspot && hotspots.any { it in wifiCaps }) return R.string.pause_hotspot
         if (prefs.pauseCar && carConnected) return R.string.pause_car
         val caps = defaultCaps ?: return null
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !prefs.onWifi) return R.string.pause_wifi
