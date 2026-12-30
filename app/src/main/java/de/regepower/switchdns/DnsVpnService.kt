@@ -68,6 +68,17 @@ class DnsVpnService : VpnService() {
      */
     private val settle = Runnable { evaluate(false) }
 
+    /**
+     * Safety net: re-check every few minutes. A missed broadcast (Android Auto disconnect) or
+     * network callback otherwise kept the DNS paused until the tile was switched off and on.
+     */
+    private val recheck = object : Runnable {
+        override fun run() {
+            evaluate(false)
+            main.postDelayed(this, RECHECK_MS)
+        }
+    }
+
     private fun networkChanged() {
         main.removeCallbacks(settle)
         main.postDelayed(settle, SETTLE_MS)
@@ -169,6 +180,7 @@ class DnsVpnService : VpnService() {
         )
         registerCarReceiver()
         carConnected = queryCar()
+        main.postDelayed(recheck, RECHECK_MS)
     }
 
     // Android Auto sends this broadcast to everyone; exported is required (it comes from another app).
@@ -203,6 +215,7 @@ class DnsVpnService : VpnService() {
         val c = cm ?: return
         cm = null
         main.removeCallbacks(settle)
+        main.removeCallbacks(recheck)
         try {
             c.unregisterNetworkCallback(defaultCallback)
             c.unregisterNetworkCallback(wifiCallback)
@@ -236,6 +249,8 @@ class DnsVpnService : VpnService() {
     private fun evaluate(reopen: Boolean) {
         if (cm == null) return
         val server = Prefs(this).current()
+        // Always read the car state fresh: the disconnect broadcast does not always arrive.
+        carConnected = Prefs(this).pauseCar && queryCar()
         val reason = pauseReason()
         val alertFor = reason.takeIf { it == R.string.pause_captive || it == R.string.pause_hotspot }
         if (alertFor != alertShown) {
@@ -462,6 +477,7 @@ class DnsVpnService : VpnService() {
         private const val NOTIFICATION_ID = 1
         private const val SETTLE_MS = 2000L
         private const val REOPEN_MS = 1000L
+        private const val RECHECK_MS = 5 * 60 * 1000L
 
         // androidx.car.app.connection.CarConnection (copied constants, no dependency).
         private const val ACTION_CAR_CONNECTION_UPDATED = "androidx.car.app.connection.action.CAR_CONNECTION_UPDATED"
