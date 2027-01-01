@@ -46,7 +46,6 @@ class DnsVpnService : VpnService() {
     /** Underlying default network of this app (the app itself is always excluded from the tunnel). */
     private var defaultCaps: NetworkCapabilities? = null
 
-    /** Heads-up "Wi-Fi login required" is showing. */
     /** Reason (pause_captive / pause_hotspot) the heads-up alert is showing for, null if none. */
     private var alertShown: Int? = null
     private val wifiCaps = HashMap<Network, NetworkCapabilities>()
@@ -57,7 +56,7 @@ class DnsVpnService : VpnService() {
      * A [Network] object lives until the Wi-Fi is left, so no SSID (and no location permission)
      * is needed.
      */
-    private val hotspots = HashSet<Network>()
+    private val hotspots = HotspotMemory<Network>()
 
     /** Android Auto (or another car host) is connected. */
     private var carConnected = false
@@ -106,13 +105,17 @@ class DnsVpnService : VpnService() {
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
             wifiCaps[network] = caps
-            if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)) hotspots.add(network)
+            hotspots.update(
+                network,
+                captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            )
             networkChanged()
         }
 
         override fun onLost(network: Network) {
             wifiCaps.remove(network)
-            hotspots.remove(network)
+            hotspots.lost(network)
             networkChanged()
         }
     }
@@ -124,7 +127,7 @@ class DnsVpnService : VpnService() {
         }
         if (intent?.action == ACTION_RESUME && cm != null) {
             // "Weiter": use SwitchDNS on this hotspot after all (its login is done).
-            hotspots.clear()
+            hotspots.release()
             evaluate(false)
             return START_STICKY
         }
@@ -233,7 +236,7 @@ class DnsVpnService : VpnService() {
     private fun pauseReason(): Int? {
         val prefs = Prefs(this)
         if (prefs.pauseCaptive && captive()) return R.string.pause_captive
-        if (prefs.pauseHotspot && hotspots.any { it in wifiCaps }) return R.string.pause_hotspot
+        if (prefs.pauseHotspot && hotspots.any()) return R.string.pause_hotspot
         if (prefs.pauseCar && carConnected) return R.string.pause_car
         val caps = defaultCaps ?: return null
         if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !prefs.onWifi) return R.string.pause_wifi
@@ -383,7 +386,6 @@ class DnsVpnService : VpnService() {
         )
     }
 
-    /** Heads-up notification (own high-importance channel): hotspot login needed. */
     /** "Weiter": end the hotspot pause (service command, no activity). */
     private fun resumeIntent(): PendingIntent = PendingIntent.getService(
         this,
